@@ -1,0 +1,1786 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LUCAS — Visualizador 360° de Proyectos</title>
+  <!-- Fonts: Architectural pairing (Archivo + Inter + IBM Plex Mono + Syne 800 for extended bold LUCAS brand) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@300;400;500;600;700&family=Syne:wght@800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            cararra: '#F5F4F0',
+            chalk: '#E6E4DD',
+            carbon: '#1F1F1E',
+            slatebrand: '#D1CFC7',
+            accent: '#B85D3B'
+          },
+          fontFamily: {
+            sans: ['"Inter"', 'sans-serif'],
+            display: ['"Archivo"', 'sans-serif'],
+            brand: ['"Archivo Black"', '"Syne"', 'sans-serif'],
+            mono: ['"IBM Plex Mono"', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Three.js (for real 360° equirectangular sphere viewer) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <!-- PDF.js (for rendering PDF floorplans into high-res images) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <style>
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    body {
+      background: #F6F5F1;
+      color: #1A1A19;
+      font-family: 'Inter', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .crosshair-cursor { cursor: crosshair !important; }
+    #canvas-stage { touch-action: none; }
+  </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col select-none">
+
+  <!-- Hidden file inputs -->
+  <input id="cover-image-input" type="file" accept="image/*" class="hidden" />
+  <input id="floorplan-file-input" type="file" accept="image/*,.pdf,application/pdf" multiple class="hidden" />
+  <input id="hotspot-image-input" type="file" accept="image/*" class="hidden" />
+  <input id="elevation-image-input" type="file" accept="image/*" class="hidden" />
+  <input id="import-json-input" type="file" accept=".json,application/json" class="hidden" />
+
+  <!-- ========================================================= -->
+  <!-- VIEW 1: HOME (PROJECT GALLERY - EDITORIAL LUCAS STYLE)    -->
+  <!-- ========================================================= -->
+  <div id="home-view" class="flex-1 flex flex-col lg:flex-row overflow-hidden bg-[#F7F6F2]">
+    <!-- Left Editorial Panel (full height to the very top edge) -->
+    <div class="w-full lg:w-[34%] flex-shrink-0 flex flex-col justify-center items-center text-center border-b lg:border-b-0 lg:border-r border-[#1A1A19]/15 px-8 sm:px-14 lg:px-16 py-10 lg:py-12">
+      <!-- Brand "LUCAS" in extended geometric bold style (inspired by reference) -->
+      <div class="mb-4 font-brand font-extrabold text-6xl sm:text-7xl lg:text-[84px] leading-none tracking-[0.02em] uppercase text-[#0D0D0D] origin-center" style="transform: scaleX(1.18);">
+        LUCAS
+      </div>
+
+      <h1 class="font-display font-semibold text-2xl sm:text-[32px] leading-[1.15] tracking-[-0.02em] text-[#1A1A19] mb-5">
+        Visualizador 360<br/>de proyectos
+      </h1>
+      <p class="font-sans text-[13px] leading-[1.65] text-[#1A1A19]/65 max-w-[300px]">
+        Explora y gestiona proyectos en panorámicas de 360° e interactividad inmersiva. Accede a nuestra plataforma interactiva para visualizar y diseñar proyectos en tiempo real.
+      </p>
+    </div>
+
+    <!-- Right Column: Header + Horizontal Carousel of Tall Cards + Bottom Pagination -->
+    <div class="w-full lg:w-[66%] flex-1 flex flex-col overflow-hidden">
+      <header class="flex-shrink-0 px-8 sm:px-14 lg:px-16 pt-9 pb-4 flex flex-wrap items-center justify-end gap-2.5">
+        <button
+          id="btn-import-json"
+          type="button"
+          title="Importar respaldo JSON"
+          class="px-4 py-2.5 rounded-full border border-[#1A1A19]/25 text-[#1A1A19]/80 text-[11px] font-medium tracking-[0.04em] uppercase hover:border-[#1A1A19] hover:text-[#1A1A19] transition-all"
+        >
+          Importar
+        </button>
+        <button
+          id="btn-export-json"
+          type="button"
+          title="Descargar respaldo JSON"
+          class="px-4 py-2.5 rounded-full border border-[#1A1A19]/25 text-[#1A1A19]/80 text-[11px] font-medium tracking-[0.04em] uppercase hover:border-[#1A1A19] hover:text-[#1A1A19] transition-all"
+        >
+          Exportar
+        </button>
+        <button
+          id="btn-new-project"
+          type="button"
+          class="px-5 py-2.5 rounded-full border border-[#1A1A19]/80 text-[#1A1A19] text-[11px] font-medium tracking-[0.06em] uppercase hover:bg-[#1A1A19] hover:text-white transition-all flex items-center gap-2.5"
+        >
+          <span class="text-base font-light leading-none">+</span> Crear nuevo proyecto
+        </button>
+      </header>
+
+      <main class="flex-1 overflow-y-auto lg:overflow-hidden flex flex-col justify-center gap-5 pl-8 sm:pl-14 lg:pl-12 pt-4 lg:pt-0 pb-10">
+        <div id="projects-grid" class="flex gap-5 overflow-x-auto no-scrollbar pb-2 pr-8 snap-x snap-mandatory scroll-smooth"></div>
+
+        <!-- Pagination Arrows & Counter -->
+        <div class="flex items-center justify-center gap-6 pr-8 lg:pr-24 text-[#1A1A19]/70">
+          <div class="flex items-center gap-3">
+            <button id="carousel-prev" type="button" title="Anterior" class="p-1.5 rounded-full hover:bg-black/5 transition-colors">
+              <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M19 12H5M11 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <button id="carousel-next" type="button" title="Siguiente" class="p-1.5 rounded-full hover:bg-black/5 transition-colors">
+              <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+          <div id="carousel-counter" class="font-mono text-[12px] tracking-wider font-bold text-[#1A1A19]">
+            01 <span class="text-[#1A1A19]/40 font-normal">/ 01</span>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- VIEW 2: EDITOR / PRESENTATION (PLANOS, HOTSPOTS, VISUALIZACIÓN) -->
+  <!-- ========================================================= -->
+  <div id="editor-view" class="hidden flex-1 flex flex-col overflow-hidden bg-[#F6F5F1]">
+    <!-- Top Header -->
+    <header class="flex-shrink-0 h-14 px-4 sm:px-6 bg-[#F6F5F1] border-b border-chalk flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="font-brand font-extrabold text-xl tracking-[0.02em] uppercase text-[#0D0D0D] flex-shrink-0 inline-block origin-left mr-3" style="transform: scaleX(1.18);">LUCAS</span>
+        <span class="h-5 w-px bg-chalk flex-shrink-0"></span>
+        <button id="btn-back-home" type="button" class="px-2.5 py-1 rounded-full border border-slatebrand text-[11px] font-medium hover:bg-carbon hover:text-white transition-colors flex-shrink-0">
+          ← Volver
+        </button>
+        <input
+          id="editor-project-title"
+          type="text"
+          value="Proyecto"
+          aria-label="Título del proyecto"
+          class="font-display font-bold text-sm sm:text-base bg-transparent border-b border-transparent focus:border-carbon outline-none truncate min-w-0 max-w-[220px] sm:max-w-[320px]"
+        />
+        <span id="autosave-indicator" class="hidden md:inline text-[10px] font-mono text-carbon/45 flex-shrink-0">Guardado</span>
+      </div>
+
+      <div class="flex items-center gap-2.5 flex-shrink-0">
+        <!-- View Mode Tabs (aligned on the right next to Guardar) -->
+        <div class="hidden sm:flex items-center bg-chalk/80 p-1 rounded-full border border-slatebrand">
+          <button type="button" data-viewmode="clean" class="viewmode-btn px-3 py-1 rounded-full text-[11px] font-medium text-carbon/70 transition-all">Planos</button>
+          <button type="button" data-viewmode="hotspots" class="viewmode-btn px-3 py-1 rounded-full text-[11px] font-medium bg-carbon text-white transition-all">Hotspots</button>
+          <button type="button" data-viewmode="present" class="viewmode-btn px-3 py-1 rounded-full text-[11px] font-medium text-carbon/70 transition-all">Visualización</button>
+        </div>
+
+        <button id="btn-save-project" type="button" class="px-4 py-1.5 rounded-full bg-carbon text-white text-[11px] font-medium hover:opacity-90 transition-opacity">
+          Guardar
+        </button>
+      </div>
+    </header>
+
+    <!-- Mobile View Mode Tabs -->
+    <div class="sm:hidden flex-shrink-0 px-4 py-2 bg-[#F6F5F1] border-b border-chalk flex justify-center">
+      <div class="flex items-center bg-chalk/80 p-1 rounded-full border border-slatebrand">
+        <button type="button" data-viewmode="clean" class="viewmode-btn px-3 py-1 rounded-full text-[11px] font-medium text-carbon/70 transition-all">Planos</button>
+        <button type="button" data-viewmode="hotspots" class="viewmode-btn px-3 py-1 rounded-full text-[11px] font-medium bg-carbon text-white transition-all">Hotspots</button>
+        <button type="button" data-viewmode="present" class="viewmode-btn px-3 py-1 rounded-full text-[11px] font-medium text-carbon/70 transition-all">Visualización</button>
+      </div>
+    </div>
+
+    <!-- Main Editor Body -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+      <!-- Viewer Canvas Area -->
+      <main class="flex-1 relative overflow-hidden bg-[#ECEAE4] flex flex-col">
+        <!-- Centered Top Plans Thumbnail Bar (Hotspots & Visualización) -->
+        <div id="plans-thumbnail-bar" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center justify-center gap-2 p-1.5 rounded-xl bg-white/85 backdrop-blur-md border border-slatebrand shadow-sm overflow-x-auto max-w-[90%] no-scrollbar"></div>
+
+        <!-- Placement Banner -->
+        <div id="placement-banner" class="hidden absolute bottom-16 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-4 py-2 rounded-full bg-carbon text-white text-xs shadow-lg">
+          <span id="placement-banner-text">Haz clic en el plano</span>
+          <button id="btn-cancel-placement" type="button" class="px-2 py-0.5 rounded-full bg-white/20 hover:bg-white/30 text-[10px]">Cancelar</button>
+        </div>
+
+        <!-- Interactive Stage -->
+        <div id="canvas-stage" class="flex-1 relative overflow-hidden flex items-center justify-center p-4 sm:p-8">
+          <div id="canvas-transform-wrap" class="relative flex items-center justify-center max-w-full max-h-full transition-transform duration-75 ease-out">
+            <img id="floorplan-img" src="" alt="Plano" class="max-w-full max-h-[75vh] object-contain rounded-lg shadow-sm bg-white pointer-events-none select-none" draggable="false" />
+            <img id="compare-after-img" src="" alt="Plano después" class="hidden absolute inset-0 w-full h-full object-contain rounded-lg pointer-events-none select-none" draggable="false" />
+            <div id="compare-split-divider" class="hidden absolute top-0 bottom-0 w-0.5 bg-carbon cursor-ew-resize z-20">
+              <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-carbon text-white shadow-md flex items-center justify-center text-[10px] font-bold">⇄</div>
+            </div>
+
+            <!-- Measurements SVG & Labels -->
+            <svg id="measurements-svg" viewBox="0 0 100 100" preserveAspectRatio="none" class="hidden absolute inset-0 w-full h-full pointer-events-none z-10"></svg>
+            <div id="measurements-labels" class="hidden absolute inset-0 w-full h-full pointer-events-none z-10"></div>
+
+            <!-- Hotspots & Elevations Layer -->
+            <div id="hotspots-layer" class="hidden absolute inset-0 w-full h-full z-20"></div>
+          </div>
+
+          <!-- Plan Caption Overlay (Bottom-Left) -->
+          <div id="plan-overlay-caption" class="hidden absolute bottom-4 left-4 z-30 px-3 py-2 rounded-xl bg-white/85 backdrop-blur-md border border-slatebrand shadow-sm pointer-events-none">
+            <div id="plan-overlay-title" class="font-display font-bold text-xs text-carbon leading-tight"></div>
+            <div id="plan-overlay-subtitle" class="font-sans text-[10px] text-carbon/60 leading-tight mt-0.5"></div>
+          </div>
+        </div>
+
+        <!-- Bottom Zoom & Rotate Controls -->
+        <div id="zoom-controls" class="hidden absolute bottom-4 right-4 z-30 flex items-center gap-1 px-2 py-1.5 rounded-full bg-white/90 backdrop-blur-md border border-slatebrand shadow-sm">
+          <button id="btn-zoom-out" type="button" title="Alejar" class="w-7 h-7 rounded-full hover:bg-chalk flex items-center justify-center text-sm font-bold">−</button>
+          <input id="zoom-input" type="text" value="100" aria-label="Zoom porcentaje" class="w-10 text-center font-mono text-[11px] font-bold bg-transparent outline-none" />
+          <span class="font-mono text-[10px] text-carbon/50 -ml-1 mr-1">%</span>
+          <button id="btn-zoom-in" type="button" title="Acercar" class="w-7 h-7 rounded-full hover:bg-chalk flex items-center justify-center text-sm font-bold">+</button>
+          <span class="w-px h-4 bg-chalk mx-1"></span>
+          <button id="btn-rotate-plan" type="button" title="Rotar 90°" class="px-2 h-7 rounded-full hover:bg-chalk flex items-center justify-center text-[11px] font-medium">↻ 90°</button>
+        </div>
+      </main>
+
+      <!-- Right Sidebar -->
+      <aside id="editor-sidebar" class="w-full lg:w-[310px] flex-shrink-0 bg-[#F5F4F0] border-t lg:border-t-0 lg:border-l border-chalk overflow-y-auto p-4 flex flex-col gap-4">
+        <!-- Panel: PLANOS (clean mode) -->
+        <div id="sidebar-plans-panel" class="hidden flex flex-col gap-4">
+          <!-- Antes / Después -->
+          <div class="p-3 rounded-xl bg-white/80 border border-slatebrand flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="font-display font-bold text-[11px] uppercase tracking-wider">Antes / Después</span>
+              <button id="btn-toggle-compare" type="button" class="px-2.5 py-1 rounded-full bg-chalk text-[10px] font-medium hover:bg-carbon hover:text-white transition-colors">Activar</button>
+            </div>
+            <div id="compare-controls" class="hidden flex flex-col gap-1.5 pt-1">
+              <label class="text-[10px] text-carbon/60">Antes</label>
+              <select id="select-compare-before" class="w-full px-2 py-1 rounded-lg bg-cararra border border-slatebrand text-[11px] outline-none"></select>
+              <label class="text-[10px] text-carbon/60">Después</label>
+              <select id="select-compare-after" class="w-full px-2 py-1 rounded-lg bg-cararra border border-slatebrand text-[11px] outline-none"></select>
+            </div>
+          </div>
+
+          <!-- Mediciones (cm) -->
+          <div class="p-3 rounded-xl bg-white/80 border border-slatebrand flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="font-display font-bold text-[11px] uppercase tracking-wider">Mediciones (cm)</span>
+              <button id="btn-toggle-measure" type="button" class="px-2.5 py-1 rounded-full bg-chalk text-[10px] font-medium hover:bg-carbon hover:text-white transition-colors">Activar</button>
+            </div>
+            <div id="measure-scale-status" class="font-mono text-[9px] text-carbon/55">Sin escala calibrada</div>
+            <div id="measurements-list" class="flex flex-col gap-1.5 max-h-40 overflow-y-auto"></div>
+          </div>
+
+          <!-- Planos cargados -->
+          <div class="flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="font-display font-bold text-[11px] uppercase tracking-wider">Planos cargados</span>
+              <button id="btn-upload-plans" type="button" class="px-2.5 py-1 rounded-full bg-carbon text-white text-[10px] font-medium hover:opacity-90">+ Subir plano</button>
+            </div>
+            <div id="plans-vertical-list" class="flex flex-col gap-2"></div>
+          </div>
+        </div>
+
+        <!-- Panel: HOTSPOTS (hotspots mode) -->
+        <div id="sidebar-hotspots-panel" class="flex flex-col gap-4">
+          <!-- Hotspots 360° -->
+          <div class="flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="font-display font-bold text-[11px] uppercase tracking-wider">Vistas 360°</span>
+              <button id="btn-add-hotspot-360" type="button" class="px-2.5 py-1 rounded-full border border-carbon text-[10px] font-medium hover:bg-carbon hover:text-white transition-colors">+ Hotspot 360°</button>
+            </div>
+            <div id="hotspots-list" class="flex flex-col gap-2"></div>
+          </div>
+
+          <hr class="border-chalk" />
+
+          <!-- Elevaciones -->
+          <div class="flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="font-display font-bold text-[11px] uppercase tracking-wider">Elevaciones</span>
+              <button id="btn-add-elevation" type="button" class="px-2.5 py-1 rounded-full border border-carbon text-[10px] font-medium hover:bg-carbon hover:text-white transition-colors">+ Elevación</button>
+            </div>
+            <div id="elevations-list" class="flex flex-col gap-2"></div>
+          </div>
+        </div>
+
+        <!-- Panel: VISUALIZACIÓN (present mode) -->
+        <div id="sidebar-present-panel" class="hidden flex flex-col gap-4">
+          <div class="p-3 rounded-xl bg-white/80 border border-slatebrand flex flex-col gap-2.5">
+            <span class="font-display font-bold text-[11px] uppercase tracking-wider">Visualización</span>
+            <p class="text-[11px] text-carbon/60 leading-snug">Activa o desactiva las capas del recorrido en modo presentación.</p>
+            <div class="flex flex-col gap-2 pt-1">
+              <button id="btn-present-hotspots" type="button" class="w-full py-2 px-3 rounded-xl text-[11px] font-medium border bg-carbon text-white border-carbon transition-colors flex items-center justify-between">
+                <span>Hotspots y Elevaciones</span>
+                <span class="text-[10px] opacity-75">360°</span>
+              </button>
+              <button id="btn-present-measures" type="button" class="w-full py-2 px-3 rounded-xl text-[11px] font-medium border bg-white text-carbon border-slatebrand hover:bg-chalk/40 transition-colors flex items-center justify-between">
+                <span>Mediciones</span>
+                <span class="text-[10px] opacity-75">cm</span>
+              </button>
+              <button id="btn-present-compare" type="button" class="w-full py-2 px-3 rounded-xl text-[11px] font-medium border bg-white text-carbon border-slatebrand hover:bg-chalk/40 transition-colors flex items-center justify-between">
+                <span>Antes / Después</span>
+                <span class="text-[10px] opacity-75">⇄</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="present-compare-selectors" class="hidden p-3 rounded-xl bg-white/80 border border-slatebrand flex flex-col gap-2">
+            <span class="font-display font-bold text-[11px] uppercase tracking-wider">Comparar planos</span>
+            <label class="text-[10px] text-carbon/60">Antes</label>
+            <select id="present-select-compare-before" class="w-full px-2 py-1.5 rounded-lg bg-cararra border border-slatebrand text-[11px] outline-none"></select>
+            <label class="text-[10px] text-carbon/60">Después</label>
+            <select id="present-select-compare-after" class="w-full px-2 py-1.5 rounded-lg bg-cararra border border-slatebrand text-[11px] outline-none"></select>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL: 360° VIEWER (THREE.JS)                             -->
+  <!-- ========================================================= -->
+  <div id="modal-360" class="hidden fixed inset-0 z-50 bg-black/90 flex flex-col">
+    <div class="flex items-center justify-between px-4 py-3 text-white bg-black/60">
+      <span id="modal-360-title" class="font-display font-bold text-xs tracking-wide truncate">Vista 360°</span>
+      <button id="btn-close-360" type="button" class="px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-xs">Cerrar ✕</button>
+    </div>
+    <div id="threejs-container" class="flex-1 w-full h-full relative cursor-grab active:cursor-grabbing"></div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL: ELEVATION IMAGE PREVIEW                            -->
+  <!-- ========================================================= -->
+  <div id="modal-elevation" class="hidden fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+    <div class="bg-cararra rounded-2xl overflow-hidden max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-chalk">
+        <span id="modal-elevation-title" class="font-display font-bold text-xs">Elevación</span>
+        <button id="btn-close-elevation" type="button" class="px-3 py-1 rounded-full bg-carbon text-white text-xs">Cerrar ✕</button>
+      </div>
+      <div class="flex-1 overflow-auto p-4 flex items-center justify-center bg-[#ECEAE4]">
+        <img id="modal-elevation-img" src="" alt="Elevación" class="max-w-full max-h-[75vh] object-contain rounded-lg" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-carbon text-white text-xs shadow-lg"></div>
+
+  <!-- ========================================================= -->
+  <!-- FIREBASE INTEGRATION (AUTH + FIRESTORE)                   -->
+  <!-- ========================================================= -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const DEFAULT_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyBbvFNh3bSscjRp0dbl1JL1EaZAY-SKdoQ",
+      authDomain: "lucas-visor-360.firebaseapp.com",
+      projectId: "lucas-visor-360",
+      storageBucket: "lucas-visor-360.firebasestorage.app",
+      messagingSenderId: "644966902501",
+      appId: "1:644966902501:web:3eb16a216fb5ddb1ca820c"
+    };
+
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'lucas-visor-360';
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let projectsUnsubscribe = null;
+
+    async function initFirebase() {
+      try {
+        const firebaseConfig = (typeof __firebase_config !== 'undefined' && __firebase_config)
+          ? JSON.parse(__firebase_config)
+          : DEFAULT_FIREBASE_CONFIG;
+        const app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+
+        // Prioridad: custom token si existe, si no inicio anónimo
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          const cred = await signInWithCustomToken(auth, __initial_auth_token);
+          currentUser = cred.user;
+        } else {
+          const cred = await signInAnonymously(auth);
+          currentUser = cred.user;
+        }
+
+        window.__firebaseReady = true;
+        subscribeToProjects();
+      } catch (err) {
+        console.error('Error al inicializar Firebase:', err);
+        if (typeof showToast === 'function') {
+          showToast('Error conectando a la nube');
+        }
+      }
+    }
+
+    function subscribeToProjects() {
+      if (!db || !currentUser) return;
+      if (projectsUnsubscribe) projectsUnsubscribe();
+
+      const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'projects');
+      projectsUnsubscribe = onSnapshot(colRef, (snapshot) => {
+        const cloudProjects = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data();
+          if (data && data.id) cloudProjects.push(data);
+        });
+
+        // Ordenar por fecha de actualización descendente en memoria
+        cloudProjects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+
+        if (cloudProjects.length > 0 && typeof window.onCloudProjectsLoaded === 'function') {
+          window.onCloudProjectsLoaded(cloudProjects);
+        } else if (cloudProjects.length === 0 && typeof window.seedDemoProjectIfEmpty === 'function') {
+          window.seedDemoProjectIfEmpty();
+        }
+      }, (error) => {
+        console.error('Error en listener de Firestore:', error);
+      });
+    }
+
+    // Guardar o actualizar un proyecto en Firestore
+    window.cloudSaveProject = async function(proj) {
+      if (!db || !currentUser || !proj || !proj.id) return;
+      try {
+        const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'projects', proj.id);
+        const payload = {
+          ...proj,
+          updatedAt: Date.now()
+        };
+        await setDoc(docRef, payload);
+        if (typeof updateAutosaveIndicator === 'function') {
+          updateAutosaveIndicator('Guardado en la nube');
+        }
+      } catch (err) {
+        console.error('Error al guardar en Firestore:', err);
+        if (typeof showToast === 'function') {
+          showToast('No se pudo guardar en la nube');
+        }
+      }
+    };
+
+    // Eliminar un proyecto de Firestore
+    window.cloudDeleteProject = async function(projectId) {
+      if (!db || !currentUser || !projectId) return;
+      try {
+        const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'projects', projectId);
+        await deleteDoc(docRef);
+      } catch (err) {
+        console.error('Error al eliminar de Firestore:', err);
+      }
+    };
+
+    initFirebase();
+  </script>
+
+  <!-- ========================================================= -->
+  <!-- JAVASCRIPT                                                -->
+  <!-- ========================================================= -->
+  <script>
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    const STORAGE_KEY = 'lucas_estudio_projects_v2';
+    const DEFAULT_FLOORPLAN_SVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500">
+        <rect width="800" height="500" fill="#ffffff"/>
+        <rect x="60" y="50" width="680" height="400" fill="none" stroke="#1F1F1E" stroke-width="4"/>
+        <line x1="300" y1="50" x2="300" y2="260" stroke="#1F1F1E" stroke-width="3"/>
+        <line x1="300" y1="320" x2="300" y2="450" stroke="#1F1F1E" stroke-width="3"/>
+        <line x1="300" y1="240" x2="520" y2="240" stroke="#1F1F1E" stroke-width="3"/>
+        <text x="180" y="250" font-family="Montserrat, sans-serif" font-size="18" fill="#777" text-anchor="middle">SALA</text>
+        <text x="410" y="150" font-family="Montserrat, sans-serif" font-size="16" fill="#777" text-anchor="middle">COMEDOR</text>
+        <text x="630" y="250" font-family="Montserrat, sans-serif" font-size="16" fill="#777" text-anchor="middle">COCINA</text>
+      </svg>`
+    );
+
+    let projects = [];
+    let currentProjectId = null;
+    let viewMode = 'hotspots'; // 'clean' | 'hotspots' | 'present'
+    let zoomLevel = 1;
+    let panX = 0;
+    let panY = 0;
+    let rotationAngle = 0;
+    let presentZoomLevel = 1;
+    let presentPanX = 0;
+    let presentPanY = 0;
+    let presentRotationAngle = 0;
+    let isPanningCanvas = false;
+    let panStartX = 0;
+    let panStartY = 0;
+    let placementMode = null; // null | 'hotspot' | 'elevation'
+    let activeHotspotForUpload = null;
+    let activeElevationForUpload = null;
+    let activeCoverProjectId = null;
+    let draggingHotspotId = null;
+    let selectedHotspotId = null;
+    let isCompareMode = false;
+    let compareSplitPct = 50;
+    let isDraggingCompare = false;
+    let isMeasureMode = false;
+    let activeMeasurementDraft = null;
+    let presentShowHotspots = true;
+    let presentShowMeasures = false;
+    let presentShowCompare = false;
+
+    const ARROW_ICONS = {
+      up: '↑',
+      down: '↓',
+      left: '←',
+      right: '→'
+    };
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    function updateAutosaveIndicator(text = 'Guardado') {
+      const el = document.getElementById('autosave-indicator');
+      if (el) el.textContent = text;
+    }
+
+    function saveProjectsToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
+      } catch (e) {
+        console.warn('No se pudo guardar en localStorage:', e);
+      }
+      // Sincronizar proyecto activo o todos en Firebase
+      if (typeof window.cloudSaveProject === 'function') {
+        const current = getCurrentProject();
+        if (current) {
+          window.cloudSaveProject(current);
+        } else {
+          projects.forEach(p => window.cloudSaveProject(p));
+        }
+      }
+    }
+
+    window.onCloudProjectsLoaded = function(cloudProjects) {
+      projects = cloudProjects;
+      renderHomeCards();
+      const params = new URLSearchParams(window.location.search);
+      const sharedProjectId = params.get('project');
+      const sharedMode = params.get('mode');
+      if (sharedProjectId && !currentProjectId && projects.some(p => p.id === sharedProjectId)) {
+        viewMode = sharedMode === 'present' ? 'present' : viewMode;
+        openEditor(sharedProjectId);
+      }
+    };
+
+    window.seedDemoProjectIfEmpty = function() {
+      if (projects.length > 0 && typeof window.cloudSaveProject === 'function') {
+        projects.forEach(p => window.cloudSaveProject(p));
+      }
+    };
+
+    function loadProjectsFromStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        projects = raw ? JSON.parse(raw) : [];
+      } catch (e) {
+        projects = [];
+      }
+      if (!projects.length) {
+        projects = [
+          {
+            id: 'proj_demo',
+            title: 'Casa Demo — LUCAS',
+            coverImage: DEFAULT_FLOORPLAN_SVG,
+            plans: [
+              {
+                id: 'plan_1',
+                title: 'Planta Baja',
+                subtitle: 'Distribución general',
+                image: DEFAULT_FLOORPLAN_SVG,
+                scaleCmPerUnit: null
+              }
+            ],
+            activePlanId: 'plan_1',
+            hotspots: [],
+            elevations: [],
+            measurements: []
+          }
+        ];
+        saveProjectsToStorage();
+      }
+    }
+
+    function getCurrentProject() {
+      return projects.find(p => p.id === currentProjectId) || null;
+    }
+
+    function ensureProjectPlans(proj) {
+      if (!proj.plans || !proj.plans.length) {
+        const pid = 'plan_' + Date.now();
+        proj.plans = [{ id: pid, title: 'Plano 1', subtitle: '', image: DEFAULT_FLOORPLAN_SVG, scaleCmPerUnit: null }];
+        proj.activePlanId = pid;
+      }
+      if (!proj.activePlanId || !proj.plans.some(pl => pl.id === proj.activePlanId)) {
+        proj.activePlanId = proj.plans[0].id;
+      }
+      if (!proj.hotspots) proj.hotspots = [];
+      if (!proj.elevations) proj.elevations = [];
+      if (!proj.measurements) proj.measurements = [];
+    }
+
+    function getActivePlanId(proj) {
+      ensureProjectPlans(proj);
+      return proj.activePlanId;
+    }
+
+    function getActivePlan(proj) {
+      ensureProjectPlans(proj);
+      return proj.plans.find(pl => pl.id === proj.activePlanId) || proj.plans[0];
+    }
+
+    /* ---------------- HOME VIEW ---------------- */
+    function updateCarouselCounter() {
+      const grid = document.getElementById('projects-grid');
+      const counter = document.getElementById('carousel-counter');
+      if (!grid || !counter) return;
+      const total = projects.length;
+      if (!total) {
+        counter.innerHTML = '00 <span class="text-[#1A1A19]/40 font-normal">/ 00</span>';
+        return;
+      }
+      const cardWidth = 260 + 20;
+      const currentIdx = Math.min(total, Math.max(1, Math.round(grid.scrollLeft / cardWidth) + 1));
+      counter.innerHTML = `${String(currentIdx).padStart(2, '0')} <span class="text-[#1A1A19]/40 font-normal">/ ${String(total).padStart(2, '0')}</span>`;
+    }
+
+    function renderHomeCards() {
+      const grid = document.getElementById('projects-grid');
+      if (!grid) return;
+      grid.innerHTML = '';
+      projects.forEach((proj, idx) => {
+        ensureProjectPlans(proj);
+        const num = String(idx + 1).padStart(2, '0');
+        const card = document.createElement('div');
+        card.className = 'relative flex-shrink-0 w-[240px] sm:w-[260px] h-[380px] sm:h-[420px] rounded-2xl overflow-hidden shadow-[0_8px_24px_rgba(0,0,0,0.06)] hover:shadow-[0_14px_32px_rgba(0,0,0,0.12)] transition-all group snap-start bg-[#DDDCD6] cursor-pointer';
+        card.innerHTML = `
+          <img src="${proj.coverImage || proj.plans[0].image}" alt="${proj.title}" class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-700" data-open="${proj.id}" />
+          <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent pointer-events-none"></div>
+
+          <!-- Top-right floating glass pill actions -->
+          <div class="absolute top-3.5 right-3.5 flex items-center bg-white/80 backdrop-blur-md rounded-xl border border-white/60 shadow-sm overflow-hidden">
+            <button data-cover="${proj.id}" type="button" title="Cambiar portada" class="p-2.5 text-[#1A1A19] hover:bg-white transition-colors border-r border-black/10">
+              <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 20h9"/>
+                <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/>
+              </svg>
+            </button>
+            <button data-share="${proj.id}" type="button" title="Compartir visualización" class="p-2.5 text-[#1A1A19]/80 hover:text-carbon hover:bg-white transition-colors border-r border-black/10">
+              <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="18" cy="5" r="3"/>
+                <circle cx="6" cy="12" r="3"/>
+                <circle cx="18" cy="19" r="3"/>
+                <path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98"/>
+              </svg>
+            </button>
+            <button data-delete="${proj.id}" type="button" title="Eliminar proyecto" class="p-2.5 text-[#1A1A19]/75 hover:text-red-600 hover:bg-white transition-colors">
+              <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Bottom-left editorial caption -->
+          <div class="absolute bottom-5 left-5 right-5 text-white pointer-events-none">
+            <div class="font-mono text-[11px] font-bold text-white/85 tracking-widest mb-1">${num}</div>
+            <h3 class="font-display font-bold text-base uppercase tracking-wide leading-tight truncate">${proj.title}</h3>
+            <p class="font-sans text-[10px] tracking-[0.14em] uppercase text-white/85 mt-1">Ver recorrido 360°</p>
+          </div>
+        `;
+        card.querySelector('[data-open]').addEventListener('click', () => openEditor(proj.id));
+        card.querySelector('[data-cover]').addEventListener('click', (e) => {
+          e.stopPropagation();
+          activeCoverProjectId = proj.id;
+          document.getElementById('cover-image-input').click();
+        });
+        card.querySelector('[data-share]').addEventListener('click', (e) => {
+          e.stopPropagation();
+          const url = `${window.location.origin}${window.location.pathname}?project=${encodeURIComponent(proj.id)}&mode=present`;
+          const temp = document.createElement('textarea');
+          temp.value = url;
+          document.body.appendChild(temp);
+          temp.select();
+          document.execCommand('copy');
+          document.body.removeChild(temp);
+          showToast('Enlace de visualización copiado');
+        });
+        card.querySelector('[data-delete]').addEventListener('click', (e) => {
+          e.stopPropagation();
+          projects = projects.filter(p => p.id !== proj.id);
+          if (typeof window.cloudDeleteProject === 'function') {
+            window.cloudDeleteProject(proj.id);
+          }
+          saveProjectsToStorage();
+          renderHomeCards();
+        });
+        grid.appendChild(card);
+      });
+      updateCarouselCounter();
+    }
+
+    function createNewProject() {
+      const pid = 'plan_' + Date.now();
+      const newProj = {
+        id: 'proj_' + Date.now(),
+        title: `Proyecto ${projects.length + 1}`,
+        coverImage: DEFAULT_FLOORPLAN_SVG,
+        plans: [{ id: pid, title: 'Planta 1', subtitle: 'Nivel principal', image: DEFAULT_FLOORPLAN_SVG, scaleCmPerUnit: null }],
+        activePlanId: pid,
+        hotspots: [],
+        elevations: [],
+        measurements: []
+      };
+      projects.unshift(newProj);
+      saveProjectsToStorage();
+      openEditor(newProj.id);
+    }
+
+    function openEditor(projectId) {
+      currentProjectId = projectId;
+      const proj = getCurrentProject();
+      if (!proj) return;
+      ensureProjectPlans(proj);
+      document.getElementById('home-view').classList.add('hidden');
+      document.getElementById('editor-view').classList.remove('hidden');
+      document.getElementById('editor-project-title').value = proj.title;
+      setViewMode(viewMode);
+    }
+
+    /* ---------------- FLOORPLAN / PDF UPLOAD ---------------- */
+    async function compressImageDataUrl(dataUrl, maxDimension = 1800, quality = 0.78) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          let { width, height } = img;
+          if (width > maxDimension || height > maxDimension) {
+            const ratio = Math.min(maxDimension / width, maxDimension / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressed = canvas.toDataURL('image/jpeg', quality);
+          resolve(compressed);
+        };
+        img.onerror = () => resolve(dataUrl);
+        img.src = dataUrl;
+      });
+    }
+
+    async function readFileAsCompressedDataUrl(file, maxDimension = 1800, quality = 0.78) {
+      const raw = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => resolve(e.target.result);
+        reader.readAsDataURL(file);
+      });
+      if (file.type === 'image/svg+xml') return raw;
+      return await compressImageDataUrl(raw, maxDimension, quality);
+    }
+
+    async function renderPdfFirstPageToDataUrl(arrayBuffer) {
+      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      const page = await pdf.getPage(1);
+      const viewport = page.getViewport({ scale: 1.6 });
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      const ctx = canvas.getContext('2d');
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      const raw = canvas.toDataURL('image/jpeg', 0.8);
+      return await compressImageDataUrl(raw, 1800, 0.78);
+    }
+
+    async function handleFloorplanFiles(fileList) {
+      const proj = getCurrentProject();
+      if (!proj || !fileList?.length) return;
+      ensureProjectPlans(proj);
+      for (const file of Array.from(fileList)) {
+        let dataUrl = '';
+        if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+          try {
+            showToast('Convirtiendo y optimizando PDF...');
+            const buf = await file.arrayBuffer();
+            dataUrl = await renderPdfFirstPageToDataUrl(buf);
+          } catch (err) {
+            showToast('Error al leer el PDF');
+            continue;
+          }
+        } else {
+          showToast('Optimizando imagen...');
+          dataUrl = await readFileAsCompressedDataUrl(file, 1800, 0.78);
+        }
+        const pid = 'plan_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        proj.plans.push({
+          id: pid,
+          title: file.name.replace(/\.[^/.]+$/, ''),
+          subtitle: '',
+          image: dataUrl,
+          scaleCmPerUnit: null
+        });
+        proj.activePlanId = pid;
+      }
+      saveProjectsToStorage();
+      renderFloorplan();
+      renderHotspotsAndLists();
+      renderMeasurements();
+      updateCompareView();
+      showToast('Plano(s) cargado(s)');
+    }
+
+    /* ---------------- BACKUP EXPORT / IMPORT ---------------- */
+    function exportProjectsBackup() {
+      try {
+        const blob = new Blob([JSON.stringify(projects, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const dateStr = new Date().toISOString().slice(0, 10);
+        a.href = url;
+        a.download = `lucas-respaldo-${dateStr}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('Respaldo JSON descargado');
+      } catch (err) {
+        showToast('Error al exportar respaldo');
+      }
+    }
+
+    function importProjectsBackup(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.target.result);
+          if (!Array.isArray(parsed)) {
+            showToast('El archivo JSON no tiene un formato válido');
+            return;
+          }
+          projects = parsed;
+          saveProjectsToStorage();
+          renderHomeCards();
+          showToast(`Importados ${projects.length} proyecto(s)`);
+        } catch (err) {
+          showToast('No se pudo leer el archivo JSON');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    /* ---------------- TRANSFORM / ZOOM / PAN / ROTATE ---------------- */
+    function clampPan() {
+      const stage = document.getElementById('canvas-stage');
+      if (viewMode === 'present') {
+        if (!stage || presentZoomLevel <= 1) {
+          presentPanX = 0;
+          presentPanY = 0;
+          return;
+        }
+        const maxX = ((stage.clientWidth * presentZoomLevel) - stage.clientWidth) / 2;
+        const maxY = ((stage.clientHeight * presentZoomLevel) - stage.clientHeight) / 2;
+        presentPanX = Math.max(-maxX, Math.min(maxX, presentPanX));
+        presentPanY = Math.max(-maxY, Math.min(maxY, presentPanY));
+        return;
+      }
+      if (!stage || zoomLevel <= 1) {
+        panX = 0;
+        panY = 0;
+        return;
+      }
+      const maxX = ((stage.clientWidth * zoomLevel) - stage.clientWidth) / 2;
+      const maxY = ((stage.clientHeight * zoomLevel) - stage.clientHeight) / 2;
+      panX = Math.max(-maxX, Math.min(maxX, panX));
+      panY = Math.max(-maxY, Math.min(maxY, panY));
+    }
+
+    function applyZoom() {
+      clampPan();
+      const wrap = document.getElementById('canvas-transform-wrap');
+      const isPresent = viewMode === 'present';
+      const z = isPresent ? presentZoomLevel : zoomLevel;
+      const x = isPresent ? presentPanX : panX;
+      const y = isPresent ? presentPanY : panY;
+      const r = isPresent ? presentRotationAngle : rotationAngle;
+      if (wrap) {
+        wrap.style.transform = `translate(${x}px, ${y}px) scale(${z}) rotate(${r}deg)`;
+      }
+      const input = document.getElementById('zoom-input');
+      if (input) input.value = Math.round(z * 100);
+    }
+
+    /* ---------------- RENDER PLAN & THUMBNAILS ---------------- */
+    function updatePlanOverlayCaption() {
+      const proj = getCurrentProject();
+      const box = document.getElementById('plan-overlay-caption');
+      if (!proj || !box) return;
+      const plan = getActivePlan(proj);
+      const t = plan.title || '';
+      const s = plan.subtitle || '';
+      if (!t && !s) {
+        box.classList.add('hidden');
+        return;
+      }
+      box.classList.remove('hidden');
+      document.getElementById('plan-overlay-title').textContent = t;
+      document.getElementById('plan-overlay-subtitle').textContent = s;
+    }
+
+    function renderFloorplan() {
+      const proj = getCurrentProject();
+      if (!proj) return;
+      const plan = getActivePlan(proj);
+      const img = document.getElementById('floorplan-img');
+      if (img) img.src = plan.image;
+      updatePlanOverlayCaption();
+      renderPlansThumbnailBar();
+      renderPlansVerticalSidebar();
+    }
+
+    function renderPlansThumbnailBar() {
+      const proj = getCurrentProject();
+      const bar = document.getElementById('plans-thumbnail-bar');
+      const stage = document.getElementById('canvas-stage');
+      if (!proj || !bar) return;
+      if (proj.plans.length === 0 || viewMode === 'clean') {
+        bar.classList.add('hidden');
+        bar.innerHTML = '';
+        if (stage) {
+          stage.classList.remove('pt-20', 'sm:pt-24', 'pb-14', 'sm:pb-16');
+        }
+        return;
+      }
+      bar.classList.remove('hidden');
+      bar.classList.remove('top-20');
+      bar.classList.add('top-3');
+      if (stage) {
+        stage.classList.add('pt-20', 'sm:pt-24', 'pb-14', 'sm:pb-16');
+      }
+      bar.innerHTML = '';
+      proj.plans.forEach(plan => {
+        const isActive = plan.id === proj.activePlanId;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `flex-shrink-0 w-16 h-11 rounded-lg overflow-hidden border-2 transition-all ${isActive ? 'border-carbon shadow-sm' : 'border-transparent opacity-70 hover:opacity-100'}`;
+        btn.innerHTML = `<img src="${plan.image}" alt="${plan.title}" class="w-full h-full object-cover" />`;
+        btn.addEventListener('click', () => {
+          proj.activePlanId = plan.id;
+          saveProjectsToStorage();
+          renderFloorplan();
+          renderHotspotsAndLists();
+          renderMeasurements();
+          updateCompareView();
+        });
+        bar.appendChild(btn);
+      });
+    }
+
+    function renderPlansVerticalSidebar() {
+      const proj = getCurrentProject();
+      const list = document.getElementById('plans-vertical-list');
+      if (!proj || !list) return;
+      list.innerHTML = '';
+      proj.plans.forEach(plan => {
+        const isActive = plan.id === proj.activePlanId;
+        const card = document.createElement('div');
+        card.className = `p-2 rounded-xl border transition-all flex gap-2 items-start ${isActive ? 'border-carbon bg-white shadow-sm' : 'border-slatebrand bg-white/60'}`;
+        card.innerHTML = `
+          <img src="${plan.image}" alt="${plan.title}" class="w-16 h-14 object-cover rounded-lg cursor-pointer flex-shrink-0 border border-chalk" data-select="${plan.id}" />
+          <div class="flex-1 min-w-0 flex flex-col gap-1">
+            <div class="flex items-center gap-1">
+              <input type="text" value="${plan.title || ''}" placeholder="Título" class="flex-1 min-w-0 text-[11px] font-display font-bold bg-transparent border-b border-chalk outline-none focus:border-carbon" data-title="${plan.id}" />
+              <button type="button" title="Eliminar plano" class="p-0.5 rounded text-carbon/40 hover:text-red-600 hover:bg-red-50 transition-colors flex-shrink-0" data-delplan="${plan.id}">
+                <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>
+                </svg>
+              </button>
+            </div>
+            <input type="text" value="${plan.subtitle || ''}" placeholder="Subtítulo" class="w-full text-[10px] font-display font-light bg-transparent border-b border-chalk outline-none focus:border-carbon" data-sub="${plan.id}" />
+          </div>
+        `;
+        card.querySelector('[data-select]').addEventListener('click', () => {
+          proj.activePlanId = plan.id;
+          saveProjectsToStorage();
+          renderFloorplan();
+          renderHotspotsAndLists();
+          renderMeasurements();
+          updateCompareView();
+        });
+        card.querySelector('[data-title]').addEventListener('input', (e) => {
+          plan.title = e.target.value;
+          saveProjectsToStorage();
+          updatePlanOverlayCaption();
+        });
+        card.querySelector('[data-sub]').addEventListener('input', (e) => {
+          plan.subtitle = e.target.value;
+          saveProjectsToStorage();
+          updatePlanOverlayCaption();
+        });
+        card.querySelector('[data-delplan]').addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (proj.plans.length <= 1) {
+            showToast('Debe quedar al menos un plano en el proyecto');
+            return;
+          }
+          proj.plans = proj.plans.filter(p => p.id !== plan.id);
+          proj.hotspots = proj.hotspots.filter(h => h.planId !== plan.id);
+          proj.elevations = proj.elevations.filter(el => el.planId !== plan.id);
+          proj.measurements = proj.measurements.filter(m => m.planId !== plan.id);
+          if (proj.activePlanId === plan.id) {
+            proj.activePlanId = proj.plans[0].id;
+          }
+          if (proj.plans.length < 2) {
+            isCompareMode = false;
+            presentShowCompare = false;
+          }
+          saveProjectsToStorage();
+          renderFloorplan();
+          renderHotspotsAndLists();
+          renderMeasurements();
+          updateCompareView();
+          showToast('Plano eliminado');
+        });
+        list.appendChild(card);
+      });
+    }
+
+    /* ---------------- COMPARE (ANTES / DESPUÉS) ---------------- */
+    function updateCompareView() {
+      const proj = getCurrentProject();
+      if (!proj) return;
+      ensureProjectPlans(proj);
+      const showCompare = (viewMode === 'clean' && isCompareMode && proj.plans.length >= 2)
+        || (viewMode === 'present' && presentShowCompare && proj.plans.length >= 2);
+
+      const btnToggle = document.getElementById('btn-toggle-compare');
+      if (btnToggle) btnToggle.textContent = isCompareMode ? 'Desactivar' : 'Activar';
+      document.getElementById('compare-controls')?.classList.toggle('hidden', !isCompareMode);
+      document.getElementById('present-compare-selectors')?.classList.toggle('hidden', !(viewMode === 'present' && presentShowCompare && proj.plans.length >= 2));
+
+      const selBefore = viewMode === 'present'
+        ? document.getElementById('present-select-compare-before')
+        : document.getElementById('select-compare-before');
+      const selAfter = viewMode === 'present'
+        ? document.getElementById('present-select-compare-after')
+        : document.getElementById('select-compare-after');
+
+      [document.getElementById('select-compare-before'), document.getElementById('present-select-compare-before')].forEach(sel => {
+        if (!sel) return;
+        const prev = sel.value;
+        sel.innerHTML = '';
+        proj.plans.forEach((pl, i) => {
+          sel.innerHTML += `<option value="${pl.id}">${pl.title || 'Plano ' + (i + 1)}</option>`;
+        });
+        sel.value = proj.plans.some(p => p.id === prev) ? prev : proj.plans[0].id;
+      });
+      [document.getElementById('select-compare-after'), document.getElementById('present-select-compare-after')].forEach(sel => {
+        if (!sel) return;
+        const prev = sel.value;
+        sel.innerHTML = '';
+        proj.plans.forEach((pl, i) => {
+          sel.innerHTML += `<option value="${pl.id}">${pl.title || 'Plano ' + (i + 1)}</option>`;
+        });
+        sel.value = proj.plans.some(p => p.id === prev) ? prev : (proj.plans[1]?.id || proj.plans[0].id);
+      });
+
+      const afterImg = document.getElementById('compare-after-img');
+      const divider = document.getElementById('compare-split-divider');
+      if (!showCompare) {
+        afterImg?.classList.add('hidden');
+        divider?.classList.add('hidden');
+        return;
+      }
+      const beforePlan = proj.plans.find(p => p.id === selBefore?.value) || proj.plans[0];
+      const afterPlan = proj.plans.find(p => p.id === selAfter?.value) || proj.plans[1] || proj.plans[0];
+      document.getElementById('floorplan-img').src = beforePlan.image;
+      afterImg.src = afterPlan.image;
+      afterImg.style.clipPath = `inset(0 0 0 ${compareSplitPct}%)`;
+      divider.style.left = `${compareSplitPct}%`;
+      afterImg.classList.remove('hidden');
+      divider.classList.remove('hidden');
+    }
+
+    /* ---------------- MEASUREMENTS (CM) ---------------- */
+    function renderMeasurements() {
+      const proj = getCurrentProject();
+      if (!proj) return;
+      const plan = getActivePlan(proj);
+      const showLayer = viewMode === 'clean' || (viewMode === 'present' && presentShowMeasures);
+
+      const scaleEl = document.getElementById('measure-scale-status');
+      if (scaleEl) {
+        scaleEl.textContent = plan.scaleCmPerUnit
+          ? `Escala calibrada: ${plan.scaleCmPerUnit.toFixed(2)} cm / unidad`
+          : 'Sin escala calibrada (traza una línea y fija escala)';
+      }
+
+      const svg = document.getElementById('measurements-svg');
+      const labels = document.getElementById('measurements-labels');
+      const list = document.getElementById('measurements-list');
+      svg.classList.toggle('hidden', !showLayer);
+      labels.classList.toggle('hidden', !showLayer);
+      svg.innerHTML = '';
+      labels.innerHTML = '';
+      if (list) list.innerHTML = '';
+
+      const items = proj.measurements.filter(m => m.planId === plan.id);
+      const drawList = activeMeasurementDraft ? [...items, activeMeasurementDraft] : items;
+
+      drawList.forEach(m => {
+        svg.innerHTML += `
+          <line x1="${m.x1}" y1="${m.y1}" x2="${m.x2}" y2="${m.y2}" stroke="#1F1F1E" stroke-width="0.22" />
+          <circle cx="${m.x1}" cy="${m.y1}" r="0.42" fill="#1F1F1E" />
+          <circle cx="${m.x2}" cy="${m.y2}" r="0.42" fill="#1F1F1E" />
+        `;
+        const mx = (m.x1 + m.x2) / 2;
+        const my = (m.y1 + m.y2) / 2;
+        const dist = Math.hypot(m.x2 - m.x1, m.y2 - m.y1);
+        const autoLabel = (!m.label && plan.scaleCmPerUnit) ? `${Math.round(dist * plan.scaleCmPerUnit)} cm` : (m.label || '—');
+        labels.innerHTML += `
+          <div class="absolute -translate-x-1/2 -translate-y-[calc(100%+8px)] px-1.5 py-0.5 rounded bg-white/95 border border-carbon/20 font-mono text-[9px] font-bold text-carbon shadow-sm whitespace-nowrap" style="left:${mx}%; top:${my}%;">
+            ${autoLabel}
+          </div>
+        `;
+      });
+
+      if (list) {
+        items.forEach(m => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center gap-1.5 bg-cararra/80 p-1.5 rounded-lg border border-chalk';
+          row.innerHTML = `
+            <input type="text" value="${m.label || ''}" placeholder="Ej: 240 cm" class="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-white border border-slatebrand text-[10px]" data-mlabel="${m.id}" />
+            <button type="button" class="px-1.5 py-0.5 rounded bg-carbon text-white text-[9px]" data-mcal="${m.id}">Escala</button>
+            <button type="button" class="px-1.5 py-0.5 rounded text-red-600 hover:bg-red-50 text-[10px]" data-mdel="${m.id}">✕</button>
+          `;
+          row.querySelector('[data-mlabel]').addEventListener('input', (e) => {
+            m.label = e.target.value;
+            saveProjectsToStorage();
+            renderMeasurements();
+          });
+          row.querySelector('[data-mcal]').addEventListener('click', () => {
+            const num = parseFloat((m.label || '').replace(/[^\d.]/g, ''));
+            const dist = Math.hypot(m.x2 - m.x1, m.y2 - m.y1);
+            if (!num || dist < 0.5) {
+              showToast('Escribe un número en cm antes de fijar escala');
+              return;
+            }
+            plan.scaleCmPerUnit = num / dist;
+            saveProjectsToStorage();
+            renderMeasurements();
+            showToast('Escala calibrada');
+          });
+          row.querySelector('[data-mdel]').addEventListener('click', () => {
+            proj.measurements = proj.measurements.filter(x => x.id !== m.id);
+            saveProjectsToStorage();
+            renderMeasurements();
+          });
+          list.appendChild(row);
+        });
+      }
+    }
+
+    /* ---------------- HOTSPOTS & ELEVATIONS ---------------- */
+    function setPlacementMode(mode) {
+      placementMode = mode;
+      const banner = document.getElementById('placement-banner');
+      const stage = document.getElementById('canvas-stage');
+      if (mode) {
+        banner.classList.remove('hidden');
+        document.getElementById('placement-banner-text').textContent =
+          mode === 'hotspot' ? 'Haz clic en el plano para colocar el Hotspot 360°' : 'Haz clic en el plano para colocar la Elevación';
+        stage.classList.add('crosshair-cursor');
+      } else {
+        banner.classList.add('hidden');
+        stage.classList.remove('crosshair-cursor');
+      }
+    }
+
+    function renderHotspotsAndLists() {
+      const proj = getCurrentProject();
+      if (!proj) return;
+      const planId = getActivePlanId(proj);
+      const layer = document.getElementById('hotspots-layer');
+      const hsList = document.getElementById('hotspots-list');
+      const elList = document.getElementById('elevations-list');
+      if (!layer) return;
+      layer.innerHTML = '';
+      if (hsList) hsList.innerHTML = '';
+      if (elList) elList.innerHTML = '';
+
+      // 360° Hotspots
+      proj.hotspots.filter(h => h.planId === planId).forEach(hs => {
+        const isSelected = selectedHotspotId === hs.id;
+        const pin = document.createElement('div');
+        pin.className = `absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer transition-transform ${isSelected ? 'z-40 scale-110' : 'z-30'}`;
+        pin.style.left = `${hs.x}%`;
+        pin.style.top = `${hs.y}%`;
+        pin.innerHTML = `
+          <button type="button" class="w-9 h-9 rounded-full bg-carbon text-white border-2 ${isSelected ? 'border-accent ring-4 ring-accent/35' : 'border-white'} shadow-lg flex items-center justify-center text-[10px] font-bold hover:scale-110 transition-all select-none touch-none">
+            360
+          </button>
+          <span class="mt-0.5 px-1.5 py-0.5 rounded ${isSelected ? 'bg-accent text-white' : 'bg-carbon/85 text-white'} text-[9px] whitespace-nowrap pointer-events-none">${hs.name}</span>
+        `;
+        const hsBtn = pin.querySelector('button');
+        let hsMoved = false, hsStartX = 0, hsStartY = 0;
+
+        hsBtn.addEventListener('pointerdown', (e) => {
+          if (placementMode || viewMode === 'present' || e.button !== 0) return;
+          e.stopPropagation();
+          hsMoved = false;
+          draggingHotspotId = hs.id;
+          hsStartX = e.clientX;
+          hsStartY = e.clientY;
+          hsBtn.setPointerCapture?.(e.pointerId);
+        });
+        hsBtn.addEventListener('pointermove', (e) => {
+          if (draggingHotspotId !== hs.id) return;
+          if (!(e.buttons & 1)) {
+            draggingHotspotId = null;
+            return;
+          }
+          e.stopPropagation();
+          if (!hsMoved) {
+            if (Math.hypot(e.clientX - hsStartX, e.clientY - hsStartY) < 8) return;
+            hsMoved = true;
+            selectedHotspotId = hs.id;
+          }
+          const rect = layer.getBoundingClientRect();
+          hs.x = Math.max(2, Math.min(98, ((e.clientX - rect.left) / rect.width) * 100));
+          hs.y = Math.max(2, Math.min(98, ((e.clientY - rect.top) / rect.height) * 100));
+          pin.style.left = `${hs.x}%`;
+          pin.style.top = `${hs.y}%`;
+        });
+        hsBtn.addEventListener('pointerup', (e) => {
+          if (draggingHotspotId !== hs.id) return;
+          e.stopPropagation();
+          draggingHotspotId = null;
+          selectedHotspotId = hs.id;
+          if (hsMoved) {
+            saveProjectsToStorage();
+            updateAutosaveIndicator('Posición guardada');
+            renderHotspotsAndLists();
+          } else {
+            renderHotspotsAndLists();
+            open360Viewer(`${proj.title} — ${hs.name}`, hs.image || proj.coverImage);
+          }
+        });
+        hsBtn.addEventListener('click', (e) => {
+          if (viewMode !== 'present') return;
+          e.stopPropagation();
+          open360Viewer(`${proj.title} — ${hs.name}`, hs.image || proj.coverImage);
+        });
+        layer.appendChild(pin);
+
+        if (hsList) {
+          const item = document.createElement('div');
+          item.className = `p-2 rounded-xl border transition-colors ${isSelected ? 'border-accent bg-accent/5 ring-1 ring-accent/30' : 'border-slatebrand bg-white'} flex flex-col gap-1.5`;
+          item.innerHTML = `
+            <div class="flex items-center gap-2">
+              <input type="text" value="${hs.name}" class="flex-1 text-[11px] font-medium bg-transparent border-b border-chalk outline-none" data-hsname="${hs.id}" />
+              <button type="button" class="text-red-600 text-[10px]" data-hsdel="${hs.id}">✕</button>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" class="flex-1 py-1 rounded-lg bg-chalk text-[10px] font-medium" data-hsupload="${hs.id}">Subir 360°</button>
+              <button type="button" class="flex-1 py-1 rounded-lg bg-carbon text-white text-[10px] font-medium" data-hsview="${hs.id}">Ver vista 360°</button>
+            </div>
+          `;
+          item.addEventListener('click', () => {
+            if (selectedHotspotId !== hs.id) {
+              selectedHotspotId = hs.id;
+              renderHotspotsAndLists();
+            }
+          });
+          item.querySelector('[data-hsname]').addEventListener('input', (e) => { hs.name = e.target.value; saveProjectsToStorage(); renderHotspotsAndLists(); });
+          item.querySelector('[data-hsdel]').addEventListener('click', (e) => { e.stopPropagation(); proj.hotspots = proj.hotspots.filter(x => x.id !== hs.id); if (selectedHotspotId === hs.id) selectedHotspotId = null; saveProjectsToStorage(); renderHotspotsAndLists(); });
+          item.querySelector('[data-hsupload]').addEventListener('click', (e) => { e.stopPropagation(); activeHotspotForUpload = hs.id; document.getElementById('hotspot-image-input').click(); });
+          item.querySelector('[data-hsview]').addEventListener('click', (e) => { e.stopPropagation(); open360Viewer(`${proj.title} — ${hs.name}`, hs.image || proj.coverImage); });
+          hsList.appendChild(item);
+        }
+      });
+
+      // Elevations
+      proj.elevations.filter(el => el.planId === planId).forEach(el => {
+        const isSelected = selectedHotspotId === el.id;
+        const elPin = document.createElement('div');
+        elPin.className = `absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer transition-transform ${isSelected ? 'z-40 scale-110' : 'z-30'}`;
+        elPin.style.left = `${el.x}%`;
+        elPin.style.top = `${el.y}%`;
+        elPin.innerHTML = `
+          <button type="button" class="w-9 h-9 rounded-full bg-accent text-white border-2 ${isSelected ? 'border-carbon ring-4 ring-carbon/25' : 'border-white'} shadow-lg flex items-center justify-center text-sm font-bold hover:scale-110 transition-all select-none touch-none">
+            ${ARROW_ICONS[el.direction || 'up']}
+          </button>
+          <span class="mt-0.5 px-1.5 py-0.5 rounded ${isSelected ? 'bg-carbon text-white' : 'bg-accent/90 text-white'} text-[9px] whitespace-nowrap pointer-events-none">${el.name}</span>
+        `;
+        const elBtn = elPin.querySelector('button');
+        let elMoved = false, elStartX = 0, elStartY = 0;
+
+        elBtn.addEventListener('pointerdown', (e) => {
+          if (placementMode || viewMode === 'present' || e.button !== 0) return;
+          e.stopPropagation();
+          elMoved = false;
+          draggingHotspotId = el.id;
+          elStartX = e.clientX;
+          elStartY = e.clientY;
+          elBtn.setPointerCapture?.(e.pointerId);
+        });
+        elBtn.addEventListener('pointermove', (e) => {
+          if (draggingHotspotId !== el.id) return;
+          if (!(e.buttons & 1)) {
+            draggingHotspotId = null;
+            return;
+          }
+          e.stopPropagation();
+          if (!elMoved) {
+            if (Math.hypot(e.clientX - elStartX, e.clientY - elStartY) < 8) return;
+            elMoved = true;
+            selectedHotspotId = el.id;
+          }
+          const rect = layer.getBoundingClientRect();
+          el.x = Math.max(2, Math.min(98, ((e.clientX - rect.left) / rect.width) * 100));
+          el.y = Math.max(2, Math.min(98, ((e.clientY - rect.top) / rect.height) * 100));
+          elPin.style.left = `${el.x}%`;
+          elPin.style.top = `${el.y}%`;
+        });
+        elBtn.addEventListener('pointerup', (e) => {
+          if (draggingHotspotId !== el.id) return;
+          e.stopPropagation();
+          draggingHotspotId = null;
+          selectedHotspotId = el.id;
+          if (elMoved) {
+            saveProjectsToStorage();
+            updateAutosaveIndicator('Posición guardada');
+            renderHotspotsAndLists();
+          } else {
+            renderHotspotsAndLists();
+            if (el.image) {
+              openElevationPreview(el.name, el.image);
+            } else {
+              activeElevationForUpload = el.id;
+              document.getElementById('elevation-image-input').click();
+            }
+          }
+        });
+        elBtn.addEventListener('click', (e) => {
+          if (viewMode !== 'present') return;
+          e.stopPropagation();
+          if (el.image) openElevationPreview(el.name, el.image);
+        });
+        layer.appendChild(elPin);
+
+        if (elList) {
+          const item = document.createElement('div');
+          item.className = `p-2 rounded-xl border transition-colors ${isSelected ? 'border-accent bg-accent/5 ring-1 ring-accent/30' : 'border-slatebrand bg-white'} flex flex-col gap-1.5`;
+          item.innerHTML = `
+            <div class="flex items-center gap-2">
+              <input type="text" value="${el.name}" class="flex-1 text-[11px] font-medium bg-transparent border-b border-chalk outline-none" data-elname="${el.id}" />
+              <button type="button" class="text-red-600 text-[10px]" data-eldel="${el.id}">✕</button>
+            </div>
+            <div class="flex items-center gap-1">
+              ${['up', 'down', 'left', 'right'].map(dir => `
+                <button type="button" data-dir="${dir}" class="w-7 h-7 rounded-lg text-xs font-bold border ${el.direction === dir ? 'bg-carbon text-white border-carbon' : 'bg-chalk/60 border-transparent'}">${ARROW_ICONS[dir]}</button>
+              `).join('')}
+              <button type="button" class="flex-1 py-1 rounded-lg bg-chalk text-[10px] font-medium" data-elupload="${el.id}">Subir img</button>
+            </div>
+          `;
+          item.addEventListener('click', () => {
+            if (selectedHotspotId !== el.id) {
+              selectedHotspotId = el.id;
+              renderHotspotsAndLists();
+            }
+          });
+          item.querySelector('[data-elname]').addEventListener('input', (e) => { el.name = e.target.value; saveProjectsToStorage(); renderHotspotsAndLists(); });
+          item.querySelector('[data-eldel]').addEventListener('click', (e) => { e.stopPropagation(); proj.elevations = proj.elevations.filter(x => x.id !== el.id); if (selectedHotspotId === el.id) selectedHotspotId = null; saveProjectsToStorage(); renderHotspotsAndLists(); });
+          item.querySelector('[data-elupload]').addEventListener('click', (e) => { e.stopPropagation(); activeElevationForUpload = el.id; document.getElementById('elevation-image-input').click(); });
+          item.querySelectorAll('[data-dir]').forEach(b => {
+            b.addEventListener('click', (e) => { e.stopPropagation(); el.direction = b.dataset.dir; saveProjectsToStorage(); renderHotspotsAndLists(); });
+          });
+          elList.appendChild(item);
+        }
+      });
+    }
+
+    /* ---------------- THREE.JS 360° VIEWER ---------------- */
+    let threeRenderer, threeScene, threeCamera, threeAnimId;
+    let isThreeDragging = false, lon = 0, lat = 0, startX = 0, startY = 0, startLon = 0, startLat = 0;
+
+    function open360Viewer(title, imageSrc) {
+      document.getElementById('modal-360-title').textContent = title;
+      document.getElementById('modal-360').classList.remove('hidden');
+      const container = document.getElementById('threejs-container');
+      container.innerHTML = '';
+
+      threeScene = new THREE.Scene();
+      threeCamera = new THREE.PerspectiveCamera(75, container.clientWidth / Math.max(container.clientHeight, 1), 1, 1100);
+      threeRenderer = new THREE.WebGLRenderer({ antialias: true });
+      threeRenderer.setSize(container.clientWidth, container.clientHeight);
+      container.appendChild(threeRenderer.domElement);
+
+      const geometry = new THREE.SphereGeometry(500, 60, 40);
+      geometry.scale(-1, 1, 1);
+
+      const texture = new THREE.TextureLoader().load(imageSrc || DEFAULT_FLOORPLAN_SVG);
+      const material = new THREE.MeshBasicMaterial({ map: texture });
+      threeScene.add(new THREE.Mesh(geometry, material));
+
+      lon = 0; lat = 0;
+      const onDown = (e) => { isThreeDragging = true; startX = e.clientX; startY = e.clientY; startLon = lon; startLat = lat; };
+      const onMove = (e) => {
+        if (!isThreeDragging) return;
+        lon = (startX - e.clientX) * 0.15 + startLon;
+        lat = Math.max(-85, Math.min(85, (e.clientY - startY) * 0.15 + startLat));
+      };
+      const onUp = () => { isThreeDragging = false; };
+      const dom = threeRenderer.domElement;
+      dom.addEventListener('pointerdown', onDown);
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+
+      function animate() {
+        threeAnimId = requestAnimationFrame(animate);
+        const phi = THREE.MathUtils.degToRad(90 - lat);
+        const theta = THREE.MathUtils.degToRad(lon);
+        threeCamera.lookAt(
+          500 * Math.sin(phi) * Math.cos(theta),
+          500 * Math.cos(phi),
+          500 * Math.sin(phi) * Math.sin(theta)
+        );
+        threeRenderer.render(threeScene, threeCamera);
+      }
+      animate();
+    }
+
+    function close360Viewer() {
+      cancelAnimationFrame(threeAnimId);
+      document.getElementById('modal-360').classList.add('hidden');
+      if (threeRenderer) threeRenderer.dispose();
+    }
+
+    function openElevationPreview(title, src) {
+      document.getElementById('modal-elevation-title').textContent = title;
+      document.getElementById('modal-elevation-img').src = src;
+      document.getElementById('modal-elevation').classList.remove('hidden');
+    }
+
+    /* ---------------- VIEW MODES ---------------- */
+    function updatePresentButtons() {
+      const sync = (id, active) => {
+        const b = document.getElementById(id);
+        if (!b) return;
+        b.classList.toggle('bg-carbon', active);
+        b.classList.toggle('text-white', active);
+        b.classList.toggle('border-carbon', active);
+        b.classList.toggle('bg-white', !active);
+        b.classList.toggle('text-carbon', !active);
+        b.classList.toggle('border-slatebrand', !active);
+        b.classList.toggle('hover:bg-chalk/40', !active);
+      };
+      sync('btn-present-hotspots', presentShowHotspots);
+      sync('btn-present-measures', presentShowMeasures);
+      sync('btn-present-compare', presentShowCompare);
+    }
+
+    function setViewMode(mode) {
+      viewMode = mode;
+      document.querySelectorAll('.viewmode-btn').forEach(btn => {
+        const active = btn.dataset.viewmode === mode;
+        btn.classList.toggle('bg-carbon', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('text-carbon/70', !active);
+      });
+
+      const showHotspots = mode === 'hotspots' || (mode === 'present' && presentShowHotspots);
+      document.getElementById('hotspots-layer')?.classList.toggle('hidden', !showHotspots);
+      document.getElementById('zoom-controls')?.classList.toggle('hidden', mode !== 'clean' && mode !== 'present');
+      document.getElementById('editor-sidebar')?.classList.remove('hidden');
+      document.getElementById('sidebar-hotspots-panel')?.classList.toggle('hidden', mode !== 'hotspots');
+      document.getElementById('sidebar-plans-panel')?.classList.toggle('hidden', mode !== 'clean');
+      document.getElementById('sidebar-present-panel')?.classList.toggle('hidden', mode !== 'present');
+
+      if (mode !== 'clean') {
+        isCompareMode = false;
+        isMeasureMode = false;
+        activeMeasurementDraft = null;
+      }
+
+      updatePresentButtons();
+      renderFloorplan();
+      renderHotspotsAndLists();
+      renderMeasurements();
+      updateCompareView();
+      applyZoom();
+    }
+
+    /* ---------------- INIT & EVENTS ---------------- */
+    document.addEventListener('DOMContentLoaded', () => {
+      loadProjectsFromStorage();
+      renderHomeCards();
+
+      const params = new URLSearchParams(window.location.search);
+      const sharedProjectId = params.get('project');
+      const sharedMode = params.get('mode');
+      if (sharedProjectId && projects.some(p => p.id === sharedProjectId)) {
+        viewMode = sharedMode === 'present' ? 'present' : viewMode;
+        openEditor(sharedProjectId);
+      }
+
+      const homeGrid = document.getElementById('projects-grid');
+      if (homeGrid) {
+        homeGrid.addEventListener('scroll', updateCarouselCounter);
+        document.getElementById('carousel-prev')?.addEventListener('click', () => {
+          homeGrid.scrollBy({ left: -280, behavior: 'smooth' });
+        });
+        document.getElementById('carousel-next')?.addEventListener('click', () => {
+          homeGrid.scrollBy({ left: 280, behavior: 'smooth' });
+        });
+      }
+
+      document.getElementById('btn-new-project').addEventListener('click', createNewProject);
+      document.getElementById('btn-export-json')?.addEventListener('click', exportProjectsBackup);
+      document.getElementById('btn-import-json')?.addEventListener('click', () => {
+        document.getElementById('import-json-input').click();
+      });
+      document.getElementById('import-json-input')?.addEventListener('change', (e) => {
+        importProjectsBackup(e.target.files[0]);
+        e.target.value = '';
+      });
+
+      document.getElementById('btn-back-home').addEventListener('click', () => {
+        currentProjectId = null;
+        document.getElementById('editor-view').classList.add('hidden');
+        document.getElementById('home-view').classList.remove('hidden');
+        renderHomeCards();
+      });
+
+      document.getElementById('editor-project-title').addEventListener('input', (e) => {
+        const proj = getCurrentProject();
+        if (!proj) return;
+        proj.title = e.target.value;
+        saveProjectsToStorage();
+      });
+
+      document.getElementById('btn-save-project').addEventListener('click', () => {
+        saveProjectsToStorage();
+        showToast('Proyecto guardado');
+      });
+
+      document.querySelectorAll('.viewmode-btn').forEach(btn => {
+        btn.addEventListener('click', () => setViewMode(btn.dataset.viewmode));
+      });
+
+      document.getElementById('btn-upload-plans').addEventListener('click', () => {
+        document.getElementById('floorplan-file-input').click();
+      });
+
+      document.getElementById('floorplan-file-input').addEventListener('change', (e) => {
+        handleFloorplanFiles(e.target.files);
+        e.target.value = '';
+      });
+
+      document.getElementById('cover-image-input').addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file || !activeCoverProjectId) return;
+        const dataUrl = await readFileAsCompressedDataUrl(file, 1200, 0.8);
+        const proj = projects.find(p => p.id === activeCoverProjectId);
+        if (proj) { proj.coverImage = dataUrl; saveProjectsToStorage(); renderHomeCards(); }
+        e.target.value = '';
+      });
+
+      document.getElementById('hotspot-image-input').addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        const proj = getCurrentProject();
+        if (!file || !proj || !activeHotspotForUpload) return;
+        showToast('Optimizando foto 360°...');
+        const dataUrl = await readFileAsCompressedDataUrl(file, 2048, 0.78);
+        const hs = proj.hotspots.find(x => x.id === activeHotspotForUpload);
+        if (hs) { hs.image = dataUrl; saveProjectsToStorage(); showToast('Imagen 360° cargada y optimizada'); }
+        e.target.value = '';
+      });
+
+      document.getElementById('elevation-image-input').addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        const proj = getCurrentProject();
+        if (!file || !proj || !activeElevationForUpload) return;
+        showToast('Optimizando elevación...');
+        const dataUrl = await readFileAsCompressedDataUrl(file, 1600, 0.8);
+        const el = proj.elevations.find(x => x.id === activeElevationForUpload);
+        if (el) { el.image = dataUrl; saveProjectsToStorage(); showToast('Imagen de elevación cargada y optimizada'); }
+        e.target.value = '';
+      });
+
+      // Placement buttons
+      document.getElementById('btn-add-hotspot-360').addEventListener('click', () => setPlacementMode('hotspot'));
+      document.getElementById('btn-add-elevation').addEventListener('click', () => setPlacementMode('elevation'));
+      document.getElementById('btn-cancel-placement').addEventListener('click', () => setPlacementMode(null));
+
+      // Zoom & Rotate
+      document.getElementById('btn-zoom-in').addEventListener('click', () => {
+        if (viewMode === 'present') {
+          presentZoomLevel = Math.min(2.5, +(presentZoomLevel + 0.1).toFixed(2));
+        } else {
+          zoomLevel = Math.min(2.5, +(zoomLevel + 0.1).toFixed(2));
+        }
+        applyZoom();
+      });
+      document.getElementById('btn-zoom-out').addEventListener('click', () => {
+        if (viewMode === 'present') {
+          presentZoomLevel = Math.max(0.5, +(presentZoomLevel - 0.1).toFixed(2));
+        } else {
+          zoomLevel = Math.max(0.5, +(zoomLevel - 0.1).toFixed(2));
+        }
+        applyZoom();
+      });
+      document.getElementById('zoom-input').addEventListener('change', (e) => {
+        const val = parseFloat(e.target.value);
+        if (!isNaN(val)) {
+          const clamped = Math.max(0.5, Math.min(2.5, val / 100));
+          if (viewMode === 'present') presentZoomLevel = clamped;
+          else zoomLevel = clamped;
+        }
+        applyZoom();
+      });
+      document.getElementById('btn-rotate-plan').addEventListener('click', () => {
+        if (viewMode === 'present') {
+          presentRotationAngle = (presentRotationAngle + 90) % 360;
+        } else {
+          rotationAngle = (rotationAngle + 90) % 360;
+        }
+        applyZoom();
+      });
+
+      // Stage interactions (placement, right-click pan, measure draw)
+      const stage = document.getElementById('canvas-stage');
+      stage.addEventListener('contextmenu', (e) => e.preventDefault());
+      stage.addEventListener('pointerdown', (e) => {
+        const proj = getCurrentProject();
+        if (!proj) return;
+        if (e.button === 2 && (viewMode === 'clean' || viewMode === 'present')) {
+          isPanningCanvas = true;
+          panStartX = e.clientX - (viewMode === 'present' ? presentPanX : panX);
+          panStartY = e.clientY - (viewMode === 'present' ? presentPanY : panY);
+          return;
+        }
+        const rect = stage.getBoundingClientRect();
+        const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+        const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+
+        if (placementMode) {
+          const layerRect = document.getElementById('hotspots-layer').getBoundingClientRect();
+          const px = Math.max(2, Math.min(98, ((e.clientX - layerRect.left) / layerRect.width) * 100));
+          const py = Math.max(2, Math.min(98, ((e.clientY - layerRect.top) / layerRect.height) * 100));
+          const planId = getActivePlanId(proj);
+          if (placementMode === 'hotspot') {
+            const newId = 'hs_' + Date.now();
+            proj.hotspots.push({ id: newId, planId, name: `Vista ${proj.hotspots.length + 1}`, x: px, y: py, image: '' });
+            selectedHotspotId = newId;
+          } else if (placementMode === 'elevation') {
+            const newId = 'el_' + Date.now();
+            proj.elevations.push({ id: newId, planId, name: `Elevación ${proj.elevations.length + 1}`, x: px, y: py, direction: 'up', image: '' });
+            selectedHotspotId = newId;
+          }
+          setPlacementMode(null);
+          saveProjectsToStorage();
+          renderHotspotsAndLists();
+          return;
+        }
+
+        if (isMeasureMode && viewMode === 'clean') {
+          activeMeasurementDraft = { id: 'm_' + Date.now(), planId: getActivePlanId(proj), x1: x, y1: y, x2: x, y2: y, label: '' };
+          renderMeasurements();
+        }
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (isPanningCanvas) {
+          if (viewMode === 'present') {
+            presentPanX = e.clientX - panStartX;
+            presentPanY = e.clientY - panStartY;
+          } else {
+            panX = e.clientX - panStartX;
+            panY = e.clientY - panStartY;
+          }
+          applyZoom();
+        }
+        if (activeMeasurementDraft) {
+          const rect = stage.getBoundingClientRect();
+          activeMeasurementDraft.x2 = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+          activeMeasurementDraft.y2 = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+          renderMeasurements();
+        }
+        if (isDraggingCompare) {
+          const rect = stage.getBoundingClientRect();
+          compareSplitPct = Math.max(5, Math.min(95, ((e.clientX - rect.left) / rect.width) * 100));
+          updateCompareView();
+        }
+      });
+
+      window.addEventListener('pointerup', () => {
+        isPanningCanvas = false;
+        isDraggingCompare = false;
+        if (activeMeasurementDraft) {
+          const proj = getCurrentProject();
+          const dist = Math.hypot(activeMeasurementDraft.x2 - activeMeasurementDraft.x1, activeMeasurementDraft.y2 - activeMeasurementDraft.y1);
+          if (proj && dist > 1) {
+            proj.measurements.push(activeMeasurementDraft);
+            saveProjectsToStorage();
+          }
+          activeMeasurementDraft = null;
+          renderMeasurements();
+        }
+      });
+
+      // Compare controls
+      document.getElementById('compare-split-divider').addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        isDraggingCompare = true;
+      });
+      document.getElementById('btn-toggle-compare').addEventListener('click', () => {
+        const proj = getCurrentProject();
+        if (!proj || proj.plans.length < 2) { showToast('Sube al menos 2 planos para comparar'); return; }
+        isCompareMode = !isCompareMode;
+        updateCompareView();
+      });
+      document.getElementById('select-compare-before').addEventListener('change', updateCompareView);
+      document.getElementById('select-compare-after').addEventListener('change', updateCompareView);
+      document.getElementById('present-select-compare-before').addEventListener('change', updateCompareView);
+      document.getElementById('present-select-compare-after').addEventListener('change', updateCompareView);
+
+      // Measure toggle
+      document.getElementById('btn-toggle-measure').addEventListener('click', (e) => {
+        isMeasureMode = !isMeasureMode;
+        e.target.textContent = isMeasureMode ? 'Desactivar' : 'Activar';
+        stage.classList.toggle('crosshair-cursor', isMeasureMode);
+      });
+
+      // Read-only Visualización presentation toggles
+      document.getElementById('btn-present-hotspots').addEventListener('click', () => {
+        presentShowHotspots = !presentShowHotspots;
+        updatePresentButtons();
+        document.getElementById('hotspots-layer')?.classList.toggle('hidden', !presentShowHotspots);
+        if (presentShowHotspots) renderHotspotsAndLists();
+      });
+      document.getElementById('btn-present-measures').addEventListener('click', () => {
+        presentShowMeasures = !presentShowMeasures;
+        updatePresentButtons();
+        renderMeasurements();
+      });
+      document.getElementById('btn-present-compare').addEventListener('click', () => {
+        const proj = getCurrentProject();
+        if (!proj) return;
+        if (!presentShowCompare && proj.plans.length < 2) {
+          showToast('Sube al menos 2 planos para comparar Antes / Después');
+          return;
+        }
+        presentShowCompare = !presentShowCompare;
+        updatePresentButtons();
+        updateCompareView();
+      });
+
+      // Modals
+      document.getElementById('btn-close-360').addEventListener('click', close360Viewer);
+      document.getElementById('btn-close-elevation').addEventListener('click', () => {
+        document.getElementById('modal-elevation').classList.add('hidden');
+      });
+    });
+  </script>
+</body>
+</html>
